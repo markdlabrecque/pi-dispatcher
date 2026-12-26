@@ -1,0 +1,9 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "mark.dispatcher",
+	"version": "0.1.0",
+	"title": "Dispatcher",
+	"description": "Lets a session's agent start a session with a prompt in another project.",
+	"icon": "forum",
+	"requires": ["pi.coding", "pi.harness", "pi.sessions"]
+}
