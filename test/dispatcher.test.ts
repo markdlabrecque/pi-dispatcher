@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, it } from "node:test";
 import { fileURLToPath } from "node:url";
-import { BACKGROUND_CONTEXT as context, PI_WORKSPACE, Workspace } from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT as context, idOf, PI_WORKSPACE, ThingsList, Workspace } from "@earendil-works/pi-roam/v1";
 import { Project } from "@earendil-works/pi-roam/v1/coding";
 import { Things } from "@earendil-works/pi-roam/v1/server";
 import { SessionControl } from "@earendil-works/pi-roam/v1/sessions";
@@ -44,6 +44,19 @@ afterEach(async () => {
 	}
 });
 
+/** The Dispatcher the plugin seeded in Pi. */
+async function seeded() {
+	return t.host.root(async (ctx) => {
+		const things = await ctx.get(ThingsList, { workspace: PI_WORKSPACE, kind: DispatcherKind.name, from: "" });
+		const listed = await things.list.watch(ctx);
+		await listed.stop();
+		things.release();
+		const thing = idOf(DispatcherKind, listed.value.rows[0]!);
+		assert.ok(thing, "no Dispatcher seeded");
+		return thing;
+	}, context);
+}
+
 /** Runs `code` as the agent's script and answers what it returned, or its error's text. */
 async function script(code: string): Promise<string> {
 	h.respond([
@@ -56,7 +69,7 @@ async function script(code: string): Promise<string> {
 
 it("starts a session in another project and reads only what it started", async () => {
 	const principal = await owner(t, context);
-	const { hidden, project, dispatcher } = await t.host.root(
+	const { hidden, project } = await t.host.root(
 		async (ctx) => {
 			const root = await ctx.get(Workspace, { workspace: PI_WORKSPACE });
 			const project = await root.makeWorkspace!(
@@ -67,17 +80,12 @@ it("starts a session in another project and reads only what it started", async (
 				{ kind: Project.name, name: "Hidden", input: { folder: t.home, private: true } },
 				ctx,
 			);
-			const here = await ctx.get(Workspace, { workspace: h.workspace });
-			const made = await here.makeThing!(
-				{ kind: DispatcherKind.name, name: "Dispatcher", input: { disabled: [] } },
-				ctx,
-			);
-			return { hidden: hidden.workspace, project: project.workspace, dispatcher: made.thing };
+			return { hidden: hidden.workspace, project: project.workspace };
 		},
 		context,
 		{ principal },
 	);
-	await h.held(dispatcher, () => true, context);
+	await h.held(await seeded(), () => true, context);
 
 	const listed = await script(`return await ${NS}projects({});`);
 	assert.match(listed, new RegExp(project));
@@ -105,7 +113,7 @@ it("sends the delegated session's final answer back to the caller", async () => 
 	const principal = await owner(t, context);
 	const pi = await t.host.root(async (ctx) => (await ctx.get(Things, {})).pi({}, ctx), context);
 	const provider = await testModelProvider(t, { workspace: pi, by: principal, script: ["42 files."] }, context);
-	const { project, dispatcher } = await t.host.root(
+	const { project } = await t.host.root(
 		async (ctx) => {
 			const root = await ctx.get(Workspace, { workspace: PI_WORKSPACE });
 			const model = { provider, model: "faux-1", thinking: "off" } as never;
@@ -113,17 +121,12 @@ it("sends the delegated session's final answer back to the caller", async () => 
 				{ kind: Project.name, name: "Other", input: { folder: t.home, model } },
 				ctx,
 			);
-			const here = await ctx.get(Workspace, { workspace: h.workspace });
-			const thing = await here.makeThing!(
-				{ kind: DispatcherKind.name, name: "Dispatcher", input: { disabled: [] } },
-				ctx,
-			);
-			return { project: made.workspace, dispatcher: thing.thing };
+			return { project: made.workspace };
 		},
 		context,
 		{ principal },
 	);
-	await h.held(dispatcher, () => true, context);
+	await h.held(await seeded(), () => true, context);
 	const made = await script(
 		`return await ${NS}delegate({ project: "${project}", name: "Errand", prompt: "Count the files." });`,
 	);
@@ -146,25 +149,22 @@ it("sends the delegated session's final answer back to the caller", async () => 
 
 it("refuses a project that disabled it, and a session that was dispatched itself", async () => {
 	const principal = await owner(t, context);
-	const { closed, open, dispatcher } = await t.host.root(
+	const { closed, open } = await t.host.root(
 		async (ctx) => {
 			const root = await ctx.get(Workspace, { workspace: PI_WORKSPACE });
 			const make = async (name: string) =>
 				(await root.makeWorkspace!({ kind: Project.name, name, input: { folder: t.home } }, ctx)).workspace;
 			const closed = await make("Closed");
 			const open = await make("Open");
-			const thing = await root.makeThing!(
-				{ kind: DispatcherKind.name, name: "Dispatcher", input: { disabled: [] } },
-				ctx,
-			);
 			const there = await ctx.get(Workspace, { workspace: closed });
-			await there.hideThing!({ thing: thing.thing, shown: false }, ctx);
-			return { closed, open, dispatcher: thing.thing };
+			const dispatcher = await seeded();
+			await there.hideThing!({ thing: dispatcher, shown: false }, ctx);
+			return { closed, open };
 		},
 		context,
 		{ principal },
 	);
-	await h.held(dispatcher, () => true, context);
+	await h.held(await seeded(), () => true, context);
 	const delegate = (project: string) =>
 		script(`return await ${NS}delegate({ project: "${project}", name: "Errand", prompt: "Hello." });`);
 

@@ -1,4 +1,5 @@
-// The dispatcher kind (`mark.dispatcher.dispatcher`): an agent tool. The sessions at and below the place it is added to
+// The dispatcher kind (`mark.dispatcher.dispatcher`): an agent tool, seeded in Pi. The sessions at and below the place
+// it applies from
 // may start sessions in other projects with a prompt, with no role there: the server does it as trusted code, so only
 // an Admin may add, switch, move or remove one. Data only: every facet imports it.
 import { admin, arr, bool, method, obj, SessionId, str, viewer, WorkspaceId } from "@earendil-works/pi-roam/v1";
@@ -50,4 +51,6 @@ export const DispatcherKind = dispatcherPlugin.thing("dispatcher", {
 		edit: { label: messages.message("tickEdit"), gives: ["read", "switchTool"], atLeast: admin },
 	},
 	input: obj({ disabled: Disabled }),
+	// Added at Root when the plugin is installed, so every session has the tools unless a place disables it.
+	seed: { name: "Dispatcher", input: { disabled: [] } },
 });
