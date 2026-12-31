@@ -7,8 +7,9 @@ import { afterEach, beforeEach, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { BACKGROUND_CONTEXT as context, idOf, PI_WORKSPACE, ThingsList, Workspace } from "@earendil-works/pi-roam/v1";
 import { Project } from "@earendil-works/pi-roam/v1/coding";
+import type { ConversationKey } from "@earendil-works/pi-roam/v1/harness";
 import { Things } from "@earendil-works/pi-roam/v1/server";
-import { SessionControl } from "@earendil-works/pi-roam/v1/sessions";
+import { AgentConversation, SessionControl } from "@earendil-works/pi-roam/v1/sessions";
 import {
 	owner,
 	TEST_MODEL_PROVIDER,
@@ -178,4 +179,96 @@ it("refuses a project that disabled it, and a session that was dispatched itself
 		context,
 	);
 	assert.match(await delegate(open), /can't dispatch further/);
+});
+
+/** The reports from session `session` in the caller's main conversation, oldest first: each entry as JSON. */
+async function reportsFrom(session: string) {
+	const { items } = await t.host.root(async (ctx) => {
+		const main = await ctx.get(AgentConversation, { session: h.session, conversation: "1" as ConversationKey });
+		try {
+			return await main.entries!({ limit: 100, order: "ascending" }, ctx);
+		} finally {
+			main.release();
+		}
+	}, context);
+	return items
+		.map((item) => JSON.stringify(item))
+		.filter((text) => text.includes(`(${session}), which you delegated`));
+}
+
+/** Waits until `until` holds for the reports from `session` the caller got; their texts. */
+async function waitFor(session: string, until: (texts: string[]) => boolean) {
+	const deadline = Date.now() + 30_000;
+	for (;;) {
+		const texts = await reportsFrom(session);
+		if (until(texts)) return texts;
+		assert.ok(Date.now() < deadline, `no such report: ${JSON.stringify(texts)}`);
+		await new Promise((resolve) => setTimeout(resolve, 500));
+	}
+}
+
+/** Past two passes of the report loop, so a second report would have been sent. */
+const settle = () => new Promise((resolve) => setTimeout(resolve, 8_000));
+
+/** A project whose sessions answer with `script`, the Dispatcher held by the caller, and a session delegated there. */
+async function delegated(answers: string[]) {
+	const principal = await owner(t, context);
+	const pi = await t.host.root(async (ctx) => (await ctx.get(Things, {})).pi({}, ctx), context);
+	const provider = await testModelProvider(t, { workspace: pi, by: principal, script: answers }, context);
+	const project = await t.host.root(
+		async (ctx) => {
+			const root = await ctx.get(Workspace, { workspace: PI_WORKSPACE });
+			const model = { provider, model: "faux-1", thinking: "off" } as never;
+			const input = { folder: t.home, model };
+			return (await root.makeWorkspace!({ kind: Project.name, name: "Other", input }, ctx)).workspace;
+		},
+		context,
+		{ principal },
+	);
+	await h.held(await seeded(), () => true, context);
+	const made = await script(`return await ${NS}delegate({ project: "${project}", name: "Errand", prompt: "Go." });`);
+	const session = made.match(/"session":\s*"([^"]+)"/)?.[1];
+	assert.ok(session, made);
+	return { principal, project, session };
+}
+
+it("reports a later finish once after a send", async () => {
+	const { session } = await delegated(["First.", "Second."]);
+	const [first] = await waitFor(session, (texts) => texts.length >= 1);
+	assert.match(first!, /First\./);
+
+	const sent = await script(`return await ${NS}send({ session: "${session}", prompt: "Again." });`);
+	assert.match(sent, new RegExp(session));
+	await waitFor(session, (texts) => texts.some((text) => text.includes("Second.")));
+	await settle();
+	assert.equal((await reportsFrom(session)).length, 2);
+});
+
+it("gives one report for two sends before a finish", async () => {
+	const { session } = await delegated(["First.", "Second.", "Third."]);
+	await waitFor(session, (texts) => texts.length >= 1);
+
+	const send = (prompt: string) => `await ${NS}send({ session: "${session}", prompt: "${prompt}" });`;
+	await script(`${send("Again.")} ${send("And again.")} return "sent";`);
+	await waitFor(session, (texts) => texts.length >= 2);
+	await settle();
+	const texts = await reportsFrom(session);
+	assert.equal(texts.length, 2, JSON.stringify(texts));
+	assert.doesNotMatch(texts[1]!, /First\./);
+});
+
+it("refuses a send to a session it did not start or whose project is closed", async () => {
+	const { principal, project, session } = await delegated(["First."]);
+	const send = (to: string) => script(`return await ${NS}send({ session: "${to}", prompt: "More." });`);
+	assert.match(await send(h.workspace), /didn't start that session/);
+
+	await t.host.root(
+		async (ctx) => {
+			const there = await ctx.get(Workspace, { workspace: project });
+			await there.hideThing!({ thing: await seeded(), shown: false }, ctx);
+		},
+		context,
+		{ principal },
+	);
+	assert.match(await send(session), /disabled in that project/);
 });

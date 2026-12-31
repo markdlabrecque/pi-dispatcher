@@ -17,6 +17,7 @@ export default defineFacet((_host, self) => {
 		labels: {
 			projects: { label: messages.message("toolProjects") },
 			delegate: { label: messages.message("toolDelegate") },
+			send: { label: messages.message("toolSend") },
 			result: { label: messages.message("toolResult") },
 		},
 	});
