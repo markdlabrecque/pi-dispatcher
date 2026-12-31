@@ -9,7 +9,7 @@ import { messages } from "./messages.ts";
 import { dispatcherPlugin } from "./plugin.ts";
 
 /** The tools' switches, in the order Settings shows them. */
-export const SWITCHES = ["projects", "delegate", "result"] as const;
+export const SWITCHES = ["projects", "delegate", "send", "result"] as const;
 
 const { Tool, Disabled } = switchSchemas(SWITCHES);
 
@@ -38,6 +38,7 @@ export const DispatcherKind = dispatcherPlugin.thing("dispatcher", {
 			obj({ project: WorkspaceId, name: SessionName, prompt: Prompt, call: CallId }),
 			obj({ session: SessionId }),
 		),
+		send: method(obj({ session: SessionId, prompt: Prompt, call: CallId }), obj({ session: SessionId })),
 		result: method(obj({ session: SessionId }), ControlAnswer),
 	},
 	ticks: {
@@ -45,7 +46,7 @@ export const DispatcherKind = dispatcherPlugin.thing("dispatcher", {
 		use: {
 			label: messages.message("tickUse"),
 			for: "agents",
-			gives: ["read", "projects", "delegate", "result"],
+			gives: ["read", "projects", "delegate", "send", "result"],
 			atLeast: viewer,
 		},
 		edit: { label: messages.message("tickEdit"), gives: ["read", "switchTool"], atLeast: admin },

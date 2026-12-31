@@ -21,6 +21,10 @@ a project turns it off there. Each main agent has, under `mark__dispatcher__disp
 - `delegate({ project, name, prompt })`: makes a session there from the project's session defaults and sends it the
   prompt. Answers `{ session }` at once. When that session finishes, its final answer is sent to the caller, which
   wakes it.
+- `send({ session, prompt })`: gives a session the caller started more work, while its project is open to the
+  dispatcher and not Private; a busy session gets it as a follow-up. Answers `{ session }` at once. The next finish
+  after a send is reported once, with the answer newer than the send; several sends before it give one report, and
+  finishes nobody sent for are not reported.
 - `result({ session })`: that session's newest answer, only for sessions the caller started.
 
 Each tool has a switch on the Dispatcher's Settings.
@@ -36,6 +40,8 @@ can add, switch, move or remove a Dispatcher.
 - **Disable here** on a project closes it both ways: its sessions dispatch nothing and nothing is dispatched into it.
   This applies to a Dispatcher that reaches the project (such as the one at Root).
 - A dispatched session can't dispatch further.
-- A session is reported once, the first time it goes idle, fails or is stopped. Later work in it is not sent: the caller
-  reads it with `result`.
+- A session is reported the first time it goes idle, fails or is stopped, and then once for the next finish after each
+  `send` (or several sends before it). Later work nobody sent for is not reported: the caller reads it with `result`.
+- A send to a session whose project is closed, Private or gone is refused, and the reports still owed for that session
+  are dropped.
 - A server crash between making the session and recording it can leave an empty session behind.

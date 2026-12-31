@@ -63,6 +63,20 @@ function dispatchTools(held: Held) {
 			},
 		}),
 		defineTool({
+			name: agentTool(DispatcherKind.name, "send"),
+			description:
+				"Gives a session you started with `delegate` more work: `prompt` (queued as a follow-up if it is busy). " +
+				"Answers `{ session }` at once. Its next final answer arrives as a message when it finishes: end your turn " +
+				"rather than polling.",
+			parameters: obj({ session: SessionId, prompt: Prompt }),
+			structuredOutputSchema: obj({ session: SessionId }),
+			scope: "main",
+			execute: async (input, api, context) => {
+				const args = { ...input, call: String(api.taskId) };
+				return answered(await chord(async (ctx) => (await using(held, ctx)).send(args, ctx), context));
+			},
+		}),
+		defineTool({
 			name: agentTool(DispatcherKind.name, "result"),
 			description:
 				"Reads the newest answer of a session you started with `delegate`: `{ state, answers }`; " +
@@ -82,7 +96,8 @@ export default defineFacet((host) => {
 	contribute(host, dispatcherPlugin.id("agent"), (part) => {
 		switchedTools(part, DispatcherKind, dispatchTools(part.registry(HeldThings)));
 		switchesTools(part, DispatcherKind, {
-			description: "Dispatcher: start a session with a prompt in another project and read its answer.",
+			description:
+				"Dispatcher: start a session with a prompt in another project, send it more work and read its answer.",
 			instructions: "Delegate only work the person asked you to hand to another project.",
 			names: SWITCHES,
 			seed: "Dispatcher",

@@ -1,5 +1,5 @@
-// The dispatcher on the server: its switches, the delegations each made (so a session reads only the answers of
-// sessions it started), and its three methods, which act as the server for the calling session's agents.
+// The dispatcher on the server: its switches, the delegations each made (so a session reads and sends more work only to
+// sessions it started), and its methods, which act as the server for the calling session's agents.
 import {
 	arr,
 	type Caller,
@@ -129,6 +129,37 @@ export default defineFacet((host) => {
 						);
 						return { session };
 					}, ctx),
+				send: ({ session, prompt, call }, ctx) =>
+					asServer(async (root) => {
+						const { from, name: fromName } = await calling("send", root);
+						if (!delegations.value.value.some((d) => d.from === from && d.session === session))
+							throw forbidden("dispatcher: your session didn't start that session");
+						const reports = await root.get(Reports, {});
+						const refuse = async (why: string) => {
+							await reports.drop({ session }, root);
+							return forbidden(`dispatcher: ${why}`);
+						};
+						const info = await infoOf(session, root);
+						if (info === undefined) throw await refuse("that session's work ended");
+						const project = info.parent;
+						const open = project === null ? undefined : await infoOf(project, root);
+						if (project === null || open === undefined || open.kind !== Project.name)
+							throw await refuse(`${project ?? "its project"} is no live project`);
+						if (open.private) throw await refuse("that project is Private");
+						if (await disabledAt(project, root)) throw await refuse("the Dispatcher is disabled in that project");
+						// The baseline is taken before the work is sent, so its finish counts as newer.
+						await reports.followUp({ session, from, name: info.name, call }, root);
+						await (await root.get(SessionControl, { session })).send(
+							{
+								text: `${prompt}\n\n(Sent by the session "${fromName}", ${from}. Your final answer is sent to it when you finish.)`,
+								author: { kind: "agent", session: from, name: fromName },
+								requestId: `dispatch-send:${from}:${call}`,
+								whenBusy: "followUp",
+							},
+							root,
+						);
+						return { session };
+					}, ctx),
 				result: ({ session }, ctx) =>
 					asServer(async (root) => {
 						const { from } = await calling("result", root);
@@ -176,13 +207,13 @@ async function dispatchersAt(workspace: WorkspaceId, root: Ctx<PiRoamPrincipal>)
 	}
 }
 
-/** A live workspace's name, kind and whether it is Private; `undefined`: archived, removed or none. */
+/** A live workspace's name, kind, parent and whether it is Private; `undefined`: archived, removed or none. */
 async function infoOf(workspace: WorkspaceId, root: Ctx<PiRoamPrincipal>) {
 	let place: Reference<typeof Workspace> | undefined;
 	try {
 		place = await root.get(Workspace, { workspace });
 		const info = await until(place.info, () => true, root);
-		return { name: info.name, kind: info.kind, private: info.present && info.private };
+		return { name: info.name, kind: info.kind, parent: info.parent, private: info.present && info.private };
 	} catch (error) {
 		if (isChordError(error, "forbidden")) return undefined;
 		throw error;
