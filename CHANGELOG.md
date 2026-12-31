@@ -1,3 +1,10 @@
+## [Unreleased]
+
+### Changed
+
+- A delegated session starts on the calling session's machine when that machine has the project's folder and may be used
+  there; else where the project says.
+
 ## [0.2.0]
 
 ### Added

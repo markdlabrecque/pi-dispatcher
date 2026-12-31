@@ -20,6 +20,7 @@ import {
 	getThingWith,
 	HeldThings,
 	type Holding,
+	SessionSettings,
 	switchedTools,
 	switchesTools,
 } from "@earendil-works/pi-roam/v1/worker/harness";
@@ -35,7 +36,9 @@ function using(held: Held, ctx: Ctx<PiRoamPrincipal>) {
 	return getThingWith(DispatcherKind, thing, "use", ctx);
 }
 
-function dispatchTools(held: Held) {
+type Settings = { readonly value: SessionSettings | undefined | null };
+
+function dispatchTools(held: Held, settings: Settings) {
 	return [
 		defineTool({
 			name: agentTool(DispatcherKind.name, "projects"),
@@ -51,14 +54,17 @@ function dispatchTools(held: Held) {
 			name: agentTool(DispatcherKind.name, "delegate"),
 			description:
 				`Starts a session named \`name\` in another project (\`project\` from ${agentTool(DispatcherKind.name, "projects")}) ` +
-				"and gives its agent `prompt`. It sees nothing of your conversation, so write the prompt to stand alone. " +
+				"and gives its agent `prompt`. It works on your machine when the project's folder is there, else where the " +
+				"project says. It sees nothing of your conversation, so write the prompt to stand alone. " +
 				`Answers \`{ session }\` at once. Its final answer arrives as a message when it finishes: end your turn rather than ` +
 				"polling.",
 			parameters: obj({ project: WorkspaceId, name: SessionName, prompt: Prompt }),
 			structuredOutputSchema: obj({ session: SessionId }),
 			scope: "main",
 			execute: async (input, api, context) => {
-				const args = { ...input, call: String(api.taskId) };
+				// The calling session's machine, which the new session starts on where it can.
+				const machine = settings.value?.known ? settings.value.location?.machine : undefined;
+				const args = { ...input, call: String(api.taskId), ...(machine === undefined ? {} : { machine }) };
 				return answered(await chord(async (ctx) => (await using(held, ctx)).delegate(args, ctx), context));
 			},
 		}),
@@ -94,7 +100,7 @@ function dispatchTools(held: Held) {
 export default defineFacet((host) => {
 	// A registry is read from an object's `self`, which this contribution has.
 	contribute(host, dispatcherPlugin.id("agent"), (part) => {
-		switchedTools(part, DispatcherKind, dispatchTools(part.registry(HeldThings)));
+		switchedTools(part, DispatcherKind, dispatchTools(part.registry(HeldThings), part.registry(SessionSettings)));
 		switchesTools(part, DispatcherKind, {
 			description:
 				"Dispatcher: start a session with a prompt in another project, send it more work and read its answer.",

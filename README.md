@@ -19,7 +19,8 @@ a project turns it off there. Each main agent has, under `mark__dispatcher__disp
 
 - `projects()`: the projects it may delegate to (every project that is not Private or has it disabled).
 - `delegate({ project, name, prompt })`: makes a session there from the project's session defaults and sends it the
-  prompt. Answers `{ session }` at once. When that session finishes, its final answer is sent to the caller, which
+  prompt. The session works on your session's machine when that machine has the project's folder and you may use it
+  there, else where the project says. Answers `{ session }` at once. When that session finishes, its final answer is sent to the caller, which
   wakes it.
 - `send({ session, prompt })`: gives a session the caller started more work, while its project is open to the
   dispatcher and not Private; a busy session gets it as a follow-up. Answers `{ session }` at once. The next finish

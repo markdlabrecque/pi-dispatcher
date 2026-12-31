@@ -5,5 +5,5 @@
 	"title": "Dispatcher",
 	"description": "Lets a session's agent start a session with a prompt in another project.",
 	"icon": "forum",
-	"requires": ["pi.coding", "pi.harness", "pi.sessions"]
+	"requires": ["pi.coding", "pi.environments", "pi.harness", "pi.sessions"]
 }

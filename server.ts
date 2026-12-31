@@ -6,6 +6,7 @@ import {
 	type Ctx,
 	defineFacet,
 	forbidden,
+	type IdOf,
 	idOf,
 	isChordError,
 	obj,
@@ -24,8 +25,10 @@ import {
 import { Project } from "@earendil-works/pi-roam/v1/coding";
 import { MANAGE, switchesValue } from "@earendil-works/pi-roam/v1/harness";
 import { makeWorkspace, ServerRuntime, serveSelections, Things, thingServer } from "@earendil-works/pi-roam/v1/server";
-import { SessionControl, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
+import { machineAnswer, machineAvailable, placedLocation } from "@earendil-works/pi-roam/v1/server/environments";
+import { SessionControl, SessionDefaultsKind, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { DispatcherKind, SWITCHES } from "./contract.ts";
+import { onMachine } from "./location.ts";
 import { dispatcherPlugin } from "./plugin.ts";
 import { Reports, serveReports } from "./report.ts";
 
@@ -91,7 +94,7 @@ export default defineFacet((host) => {
 						}
 						return open;
 					}, ctx),
-				delegate: ({ project, name, prompt, call }, ctx) =>
+				delegate: ({ project, name, prompt, call, machine }, ctx) =>
 					asServer(async (root) => {
 						const { from, name: fromName } = await calling("delegate", root);
 						let session = delegations.value.value.find((d) => d.from === from && d.call === call)?.session;
@@ -106,10 +109,19 @@ export default defineFacet((host) => {
 								throw forbidden("dispatcher: the Dispatcher is disabled in that project");
 							const things = await root.get(Things, {});
 							const by = { kind: "agent", session: from } as const;
+							const location = await onMachine(
+								machine,
+								await presetAt(project, root),
+								async (machine) => {
+									const caller = { kind: "agent", session: from } as const;
+									return machineAvailable(caller, await machineAnswer(things, project, machine, caller, root));
+								},
+								(machine, folder) => placedLocation(project, { machine, folder }, root),
+							);
 							const made = await makeWorkspace(
 								things,
 								SessionWorkspace,
-								{ workspace: project, name, input: {}, by },
+								{ workspace: project, name, input: location === undefined ? {} : { location }, by },
 								root,
 							);
 							session = sessionOf(made.workspace);
@@ -178,6 +190,27 @@ export default defineFacet((host) => {
 function sessionCaller(caller: Caller) {
 	if (caller.kind !== "agent") throw forbidden("dispatcher: only a session's agents delegate");
 	return caller.session;
+}
+
+/** The location of the nearest session defaults not hidden at `project`. */
+async function presetAt(project: WorkspaceId, root: Ctx<PiRoamPrincipal>) {
+	const list = await root.get(ThingsList, { workspace: project, kind: SessionDefaultsKind.name, from: "" });
+	let thing: IdOf<typeof SessionDefaultsKind> | undefined;
+	try {
+		const listed = await list.list.watch(root);
+		await listed.stop();
+		const nearest = listed.value.rows.findLast((row) => !row.hidden);
+		thing = nearest === undefined ? undefined : idOf(SessionDefaultsKind, nearest);
+	} finally {
+		list.release();
+	}
+	if (thing === undefined) return null;
+	const defaults = await root.get(SessionDefaultsKind.contract, { workspace: project, thing });
+	try {
+		return (await until(defaults.defaults!, () => true, root)).location;
+	} finally {
+		defaults.release();
+	}
 }
 
 /** The nearest dispatcher not hidden at `session`. */

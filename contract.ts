@@ -2,7 +2,8 @@
 // it applies from
 // may start sessions in other projects with a prompt, with no role there: the server does it as trusted code, so only
 // an Admin may add, switch, move or remove one. Data only: every facet imports it.
-import { admin, arr, bool, method, obj, SessionId, str, viewer, WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { admin, arr, bool, method, obj, opt, SessionId, str, viewer, WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { MachineId } from "@earendil-works/pi-roam/v1/environments";
 import { AgentTools, switchSchemas } from "@earendil-works/pi-roam/v1/harness";
 import { ControlAnswer, SAID_MAX } from "@earendil-works/pi-roam/v1/sessions";
 import { messages } from "./messages.ts";
@@ -35,7 +36,7 @@ export const DispatcherKind = dispatcherPlugin.thing("dispatcher", {
 		switchTool: method(obj({ tool: Tool, on: bool() }), Disabled),
 		projects: method(obj({}), arr(ProjectRow)),
 		delegate: method(
-			obj({ project: WorkspaceId, name: SessionName, prompt: Prompt, call: CallId }),
+			obj({ project: WorkspaceId, name: SessionName, prompt: Prompt, call: CallId, machine: opt(MachineId) }),
 			obj({ session: SessionId }),
 		),
 		send: method(obj({ session: SessionId, prompt: Prompt, call: CallId }), obj({ session: SessionId })),
